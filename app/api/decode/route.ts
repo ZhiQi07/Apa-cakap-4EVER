@@ -18,14 +18,85 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-const DECODE_SYSTEM_PROMPT =
-  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string", "origin": "string (where the term comes from - Malay, Hokkien, Cantonese, Tamil, English, or a mix)", "register": "string (when it is appropriate to use: casual, formal, humor, avoid in formal settings, etc.)", "speak_text": "string (how to pronounce the term out loud, spelled phonetically in simple English syllables so text-to-speech says it like a local)", "lang": "string (BCP-47 language code for pronunciation, e.g. ms-MY, en-MY, ta-IN)", "example_sentences": [{ "text": "string (natural example sentence using the term)", "translation": "string (standard English translation)", "speak_text": "string (how to read the sentence aloud, phonetically spelled for text-to-speech)" }] }], "vibe_tag": "string (2-3 word social intent tag such as Friendly Banter, Polite Negotiation, Passive-Aggressive, Urgent Request, or Playful Teasing)", "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. CRITICAL: focus ONLY on the main slang term(s) the user\'s message is about - usually just 1 slang_chips entry (the term the user typed or the central slang of the sentence), never list every minor word. Each chip gets exactly 1 example sentence that directly uses that term. Keep each string concise (under 30 words). Output raw JSON only with no markdown.';
+function buildDecodePrompt(sender: string, outputLang: string): string {
+  return `You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching.
+Context: The sender of this message is "${sender}". Tailor your subtext analysis and suggested replies specifically to this relationship dynamic.
+Target explanation language: "${outputLang}". Write plain_meaning, subtext, slang_chips[].meaning, origin, register, example_sentences[].translation, and the reply translations naturally in "${outputLang}".
 
-const SLIDER_SYSTEM_PROMPT =
-  'You are a Malaysian communication expert. Rewrite the user\'s input sentence into 4 distinct Malaysian register levels while preserving the exact core meaning. Return ONLY a valid JSON object with this exact structure: { "levels": [ { "level": 1, "label": "Dewan Bahasa / Formal", "text": "string (proper formal Bahasa Melayu or polite formal English)" }, { "level": 2, "label": "KL Office / Polite Casual", "text": "string (natural Malaysian workplace English/BM)" }, { "level": 3, "label": "Mamak / Friend Group", "text": "string (warm everyday Manglish among friends)" }, { "level": 4, "label": "Full Rojak / Pasar", "text": "string (expressive local street slang with lah/leh/lor/weh/bos)" } ] }. Output raw JSON only with no markdown.';
+Return ONLY a valid JSON object with this exact structure:
+{
+  "variety": "string (e.g. KL Manglish, Kelantanese Malay, Sabahan Malay, Penang Hokkien-Malay Mix, Workplace English)",
+  "vibe_tag": "string (2-3 word social intent tag in ${outputLang}, e.g. Friends Only, Polite Negotiation, Casual Check-in, Urgent Request)",
+  "plain_meaning": "string (clear translation of the message in ${outputLang})",
+  "plain_meaning_bm": "string (clear standard Bahasa Melayu translation of the message)",
+  "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context in ${outputLang})",
+  "slang_chips": [
+    {
+      "term": "string (the exact slang word or short phrase from the message)",
+      "meaning": "string (concise 1-4 word gloss in ${outputLang})",
+      "origin": "string (where the term comes from in ${outputLang}, e.g. Malay, Hokkien, Cantonese, Tamil, English)",
+      "register": "string (when it is appropriate to use, in ${outputLang})",
+      "speak_text": "string (IMPORTANT: if origin is Mandarin or Cantonese, write the native Chinese characters here like '飲茶' or '打包' so Chinese TTS pronounces it authentically; if origin is Tamil, write native Tamil script like 'மச்சான்'; for Malay, Hokkien, English, or regional dialects, write the natural word or phonetic Malay spelling)",
+      "lang": "string (BCP-47 voice code: 'zh-HK' for Cantonese, 'zh-CN' for Mandarin, 'ta-IN' for Tamil, 'en-SG' for pure English, or 'ms-MY' for Malay/Hokkien/dialects)",
+      "example_sentences": [
+        {
+          "text": "string (natural Malaysian example sentence using the term)",
+          "translation": "string (translation in ${outputLang})",
+          "speak_text": "string (natural sentence for TTS)"
+        }
+      ]
+    }
+  ],
+  "suggested_replies": {
+    "polite": "string (natural polite Malaysian reply appropriate for ${sender})",
+    "polite_translation": "string (translation of polite reply in ${outputLang})",
+    "local": "string (warm, natural local Malaysian reply appropriate for ${sender})",
+    "local_translation": "string (translation of local reply in ${outputLang})"
+  }
+}
 
-const SLANG_SYSTEM_PROMPT =
-  'You are a Malaysian linguistic historian and cultural expert specializing in Manglish, Bahasa Melayu, and local dialects. The user gives you a single Malaysian slang term, phrase, or particle. Return ONLY a valid JSON object with this exact structure: { "term": "string (the term as given)", "variety": "string (which Malaysian variety uses it, e.g. KL Manglish, Penang, Kelantanese)", "definition": "string (clear standard English definition of what it means)", "origin": "string (where it comes from - Malay, Hokkien, Cantonese, Tamil, English, or a mix)", "register": "string (when it is appropriate to use: casual, formal, humor, avoid in formal settings, etc.)", "speak_text": "string (how to pronounce the term out loud, spelled phonetically in simple English syllables so text-to-speech says it like a local)", "lang": "string (BCP-47 language code for pronunciation, e.g. ms-MY, en-MY, ta-IN)", "example_sentences": [{ "text": "string (natural example sentence using the term)", "translation": "string (standard English translation)", "speak_text": "string (how to read the sentence aloud, phonetically spelled for text-to-speech)" }], "similar_terms": [{ "term": "string", "meaning": "string" }] }. Include 1 to 3 example_sentences and 2 to 4 similar_terms. Output raw JSON only with no markdown.';
+CRITICAL: Focus ONLY on the key slang terms or dialect words in the user's message (1 to 4 chips max; if the message is standard formal English with no slang, return an empty array []). Keep each string concise (under 30 words). Output raw JSON only with no markdown.`;
+}
+
+function buildSliderPrompt(outputLang: string): string {
+  return `You are a Malaysian communication expert. The user may write in ANY language. Understand their message and rewrite it into 4 distinct Malaysian register levels while preserving the exact core meaning.
+For each level, also provide a concise back-translation in "${outputLang}" so the user understands the exact nuance of that Malaysian version.
+
+Return ONLY a valid JSON object with this exact structure:
+{
+  "levels": [
+    {
+      "level": 1,
+      "short_label": "Formal",
+      "label": "Dewan Bahasa (Formal)",
+      "text": "string (proper formal Bahasa Melayu or polite formal Malaysian English)",
+      "translation": "string (meaning in ${outputLang})"
+    },
+    {
+      "level": 2,
+      "short_label": "Office",
+      "label": "KL Office (Polite Casual)",
+      "text": "string (natural Malaysian workplace English/BM)",
+      "translation": "string (meaning in ${outputLang})"
+    },
+    {
+      "level": 3,
+      "short_label": "Mamak",
+      "label": "Mamak (Friend Group)",
+      "text": "string (warm everyday Manglish among friends)",
+      "translation": "string (meaning in ${outputLang})"
+    },
+    {
+      "level": 4,
+      "short_label": "Rojak",
+      "label": "Full Rojak / Pasar",
+      "text": "string (expressive local street slang with lah/leh/lor/weh/bos)",
+      "translation": "string (meaning in ${outputLang})"
+    }
+  ]
+}
+Output raw JSON only with no markdown.`;
+}
 
 function extractJson(raw: string): unknown {
   let content = raw.trim();
@@ -60,7 +131,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { mode, text } = body ?? {};
+    const { mode, text, sender = "General", outputLang = "English" } = body ?? {};
 
     if (
       typeof text !== "string" ||
@@ -73,16 +144,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (mode !== "decode" && mode !== "slider" && mode !== "slang") {
+    if (mode !== "decode" && mode !== "slider") {
       return NextResponse.json({ error: "Invalid mode." }, { status: 400 });
     }
 
+    const safeSender = typeof sender === "string" && sender.trim() ? sender.trim() : "General";
+    const safeOutputLang =
+      typeof outputLang === "string" && outputLang.trim() ? outputLang.trim() : "English";
+
     const systemPrompt =
       mode === "decode"
-        ? DECODE_SYSTEM_PROMPT
-        : mode === "slang"
-          ? SLANG_SYSTEM_PROMPT
-          : SLIDER_SYSTEM_PROMPT;
+        ? buildDecodePrompt(safeSender, safeOutputLang)
+        : buildSliderPrompt(safeOutputLang);
 
     const response = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
