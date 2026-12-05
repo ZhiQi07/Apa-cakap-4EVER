@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { speakText } from "./speak";
+import { UiStrings } from "../lib/languages";
 
 export interface SlangExample {
   text: string;
@@ -15,8 +16,6 @@ export interface SlangChip {
   origin?: string;
   register?: string;
   speak_text?: string;
-  spoken_text?: string;
-  pronunciation?: string;
   lang?: string;
   example_sentences?: SlangExample[];
 }
@@ -25,138 +24,268 @@ export interface DecodeData {
   variety?: string;
   vibe_tag?: string;
   plain_meaning: string;
+  plain_meaning_bm?: string;
   subtext: string;
   slang_chips?: SlangChip[];
   suggested_replies?: {
     polite?: string;
+    polite_translation?: string;
     local?: string;
+    local_translation?: string;
   };
 }
 
-export default function DecodeResults({ data }: { data: DecodeData }) {
+interface DecodeResultsProps {
+  data: DecodeData;
+  originalText: string;
+  outputLangCode: string;
+  ui: UiStrings;
+  isBookmarked: boolean;
+  onToggleBookmark: () => void;
+}
+
+export default function DecodeResults({
+  data,
+  originalText,
+  outputLangCode,
+  ui,
+  isBookmarked,
+  onToggleBookmark,
+}: DecodeResultsProps) {
+  const [selectedChipIndex, setSelectedChipIndex] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
   if (!data) return null;
 
   const chips = data.slang_chips ?? [];
+  const activeChip = selectedChipIndex !== null ? chips[selectedChipIndex] ?? null : null;
 
-  // Read the real term first; the phonetic fields in ILMU output are only
-  // used if the real text is missing. lang helps pick the right voice pack.
   const chipSpeech = (chip: SlangChip) => ({
     speak_text: chip.speak_text,
-    spoken_text: chip.spoken_text,
-    pronunciation: chip.pronunciation,
     text: chip.term,
     lang: chip.lang,
   });
 
-  // Per-sentence copy: only copies that one important sentence.
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-
-  const handleCopySentence = async (text: string, index: number) => {
+  const handleCopy = async (text: string, key: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedIndex(index);
-      setTimeout(() => setCopiedIndex(null), 2000);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
     } catch (err) {
       console.error("Copy failed:", err);
     }
   };
 
+  const handleChipClick = (index: number) => {
+    const chip = chips[index];
+    if (chip) {
+      speakText(chipSpeech(chip));
+    }
+    setSelectedChipIndex((prev) => (prev === index ? null : index));
+  };
+
+  const primaryBadge = outputLangCode.split("-")[0].toUpperCase();
+  const showSecondBmRow =
+    Boolean(data.plain_meaning_bm) &&
+    outputLangCode !== "ms" &&
+    data.plain_meaning_bm?.trim().toLowerCase() !== data.plain_meaning.trim().toLowerCase();
+
   return (
-    <div className="space-y-3">
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-        <div className="flex flex-wrap gap-2">
+    <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#E8E2DA] shadow-2xs space-y-5">
+      {/* Top Variety & Vibe Badges + Circular Speaker & Bookmark */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {data.variety && (
-            <span className="text-xs font-semibold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-semibold bg-[#EBF3FA] text-[#2B6CB0] px-2.5 py-1 rounded-full">
               {data.variety}
             </span>
           )}
           {data.vibe_tag && (
-            <span className="text-xs font-semibold bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-semibold bg-[#FEF6E7] text-[#975A16] px-2.5 py-1 rounded-full">
               {data.vibe_tag}
             </span>
           )}
         </div>
 
-        <div>
-          <span className="text-xs font-bold uppercase text-amber-600">Plain Meaning</span>
-          <p className="text-sm text-slate-800 mt-1">{data.plain_meaning}</p>
-        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            title="Listen to original message"
+            onClick={() => speakText(originalText)}
+            className="w-8 h-8 rounded-full bg-[#FAF8F5] border border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E] flex items-center justify-center transition cursor-pointer"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          </button>
 
-        <div>
-          <span className="text-xs font-bold uppercase text-amber-600">Subtext / Vibe</span>
-          <p className="text-sm text-slate-800 mt-1">{data.subtext}</p>
-        </div>
-
-        <div>
-          <span className="text-xs font-bold uppercase text-amber-600">Slang Wiki</span>
-        </div>
-        <div className="space-y-2 mt-1.5">
-          {chips.map((chip, i) => (
-            <div
-              key={i}
-              className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-800 space-y-2.5"
+          <button
+            type="button"
+            title={isBookmarked ? ui.bookmarked : ui.bookmark}
+            onClick={onToggleBookmark}
+            className={`w-8 h-8 rounded-full border flex items-center justify-center transition cursor-pointer ${
+              isBookmarked
+                ? "bg-[#8B1E1E] border-[#8B1E1E] text-white"
+                : "bg-[#FAF8F5] border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E]"
+            }`}
+          >
+            <svg
+              className="w-3.5 h-3.5"
+              viewBox="0 0 24 24"
+              fill={isBookmarked ? "currentColor" : "none"}
+              stroke="currentColor"
+              strokeWidth="2"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold bg-amber-500 text-white px-2.5 py-0.5 rounded-full">
-                  {chip.term}
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {/* Plain Meaning (Primary Language + BM Rows) */}
+      <div className="space-y-2.5">
+        <h3 className="text-sm font-bold text-[#1F1A17]">{ui.plainMeaning}</h3>
+        <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F2EFE9] text-[#6E655F]">
+                {primaryBadge}
+              </span>
+              <p className="text-sm text-[#2C2521] leading-relaxed">{data.plain_meaning}</p>
+            </div>
+            <button
+              type="button"
+              title="Listen"
+              onClick={() =>
+                speakText({
+                  text: data.plain_meaning,
+                  lang: outputLangCode === "en" ? "en-SG" : outputLangCode,
+                })
+              }
+              className="shrink-0 text-xs text-[#8C827A] hover:text-[#8B1E1E] p-1 transition cursor-pointer"
+            >
+              🔊
+            </button>
+          </div>
+
+          {showSecondBmRow && data.plain_meaning_bm && (
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <span className="mt-0.5 shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F2EFE9] text-[#6E655F]">
+                  BM
                 </span>
+                <p className="text-sm text-[#2C2521] leading-relaxed">{data.plain_meaning_bm}</p>
+              </div>
+              <button
+                type="button"
+                title="Listen in BM"
+                onClick={() => speakText({ text: data.plain_meaning_bm, lang: "ms-MY" })}
+                className="shrink-0 text-xs text-[#8C827A] hover:text-[#8B1E1E] p-1 transition cursor-pointer"
+              >
+                🔊
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Subtext / Vibe */}
+      <div className="space-y-1.5">
+        <h3 className="text-sm font-bold text-[#1F1A17]">{ui.subtextVibe}</h3>
+        <p className="text-sm text-[#5C534D] leading-relaxed">{data.subtext}</p>
+      </div>
+
+      {/* Key Slang Pills + Interactive Slang Wiki Detail Card */}
+      {chips.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#1F1A17]">{ui.keySlang}</h3>
+            <span className="text-[11px] text-[#8C827A]">{ui.tapSlangHint}</span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {chips.map((chip, i) => {
+              const isSelected = selectedChipIndex === i;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => handleChipClick(i)}
+                  className={`text-xs px-3 py-1.5 rounded-lg border transition flex items-center gap-1.5 cursor-pointer ${
+                    isSelected
+                      ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+                      : "bg-[#F6F3EE] hover:bg-[#FDF3F3] text-[#1F1A17] border-[#E8E2DA] hover:border-[#D4A5A5]"
+                  }`}
+                >
+                  <span className="font-semibold">{chip.term}</span>
+                  <span className={isSelected ? "text-white/80" : "text-[#8C827A]"}>→</span>
+                  <span className={isSelected ? "text-white/95" : "text-[#5C534D]"}>
+                    {chip.meaning}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeChip && (
+            <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E8E2DA] text-xs text-[#2C2521] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm text-[#8B1E1E]">{activeChip.term}</span>
+                  {activeChip.origin && (
+                    <span className="text-[11px] bg-white border border-[#E8E2DA] text-[#6E655F] px-2 py-0.5 rounded-full">
+                      {activeChip.origin}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => speakText(chipSpeech(chip))}
-                  className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-slate-800 font-medium hover:bg-amber-100 transition cursor-pointer"
+                  onClick={() => speakText(chipSpeech(activeChip))}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-[#E8E2DA] text-[#1F1A17] font-medium hover:border-[#8B1E1E] transition cursor-pointer"
                 >
                   🔊 Pronounce
                 </button>
               </div>
 
-              <p>
-                <strong>Meaning:</strong> {chip.meaning}
-              </p>
-
-              {chip.origin && (
-                <p>
-                  <strong>Origin:</strong> {chip.origin}
+              {activeChip.register && (
+                <p className="text-[#5C534D]">
+                  <strong className="text-[#1F1A17]">When to use:</strong> {activeChip.register}
                 </p>
               )}
 
-              {chip.register && (
-                <p>
-                  <strong>When to Use:</strong> {chip.register}
-                </p>
-              )}
-
-              {chip.example_sentences && chip.example_sentences.length > 0 && (
-                <div className="space-y-1.5">
-                  <strong>Examples:</strong>
-                  {chip.example_sentences.map((ex, j) => (
+              {activeChip.example_sentences && activeChip.example_sentences.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {activeChip.example_sentences.map((ex, j) => (
                     <div
                       key={j}
-                      className="bg-white/80 p-2 rounded-lg flex items-start justify-between gap-2"
+                      className="bg-white p-2.5 rounded-lg border border-[#E8E2DA] flex items-start justify-between gap-2"
                     >
                       <div>
-                        <p className="text-slate-900">{ex.text}</p>
+                        <p className="font-medium text-[#1F1A17]">{ex.text}</p>
                         {ex.translation && (
-                          <p className="text-slate-500 mt-0.5">{ex.translation}</p>
+                          <p className="text-[#6E655F] mt-0.5">{ex.translation}</p>
                         )}
                       </div>
-                      <div className="shrink-0 flex flex-col gap-1">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => speakText(ex.speak_text?.trim() || ex.text)}
-                          className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
+                          className="px-2 py-1 rounded-md bg-[#FAF8F5] border border-[#E8E2DA] hover:border-[#8B1E1E] transition cursor-pointer"
                         >
                           🔊
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleCopySentence(ex.text, i * 10 + j)}
-                          className={`px-2 py-1 rounded-lg border text-[11px] transition cursor-pointer ${
-                            copiedIndex === i * 10 + j
-                              ? "bg-emerald-600 text-white border-emerald-600"
-                              : "bg-white border-slate-200 text-slate-800 hover:bg-amber-50 hover:border-amber-300"
+                          onClick={() => handleCopy(ex.text, `ex-${selectedChipIndex}-${j}`)}
+                          className={`px-2 py-1 rounded-md border text-[11px] transition cursor-pointer ${
+                            copiedKey === `ex-${selectedChipIndex}-${j}`
+                              ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+                              : "bg-[#FAF8F5] border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E]"
                           }`}
                         >
-                          {copiedIndex === i * 10 + j ? "✓" : "📋"}
+                          {copiedKey === `ex-${selectedChipIndex}-${j}` ? "✓" : ui.copy}
                         </button>
                       </div>
                     </div>
@@ -164,55 +293,88 @@ export default function DecodeResults({ data }: { data: DecodeData }) {
                 </div>
               )}
             </div>
-          ))}
+          )}
         </div>
+      )}
 
-        {data.suggested_replies && (
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <span className="text-xs font-bold uppercase text-amber-600">Suggested Replies</span>
-            {data.suggested_replies.polite && (
-              <div className="bg-slate-50 p-2.5 rounded-xl text-xs text-slate-700 flex items-start justify-between gap-2">
-                <p>
-                  <strong>Polite:</strong> {data.suggested_replies.polite}
-                </p>
+      {/* How to Reply */}
+      {data.suggested_replies && (data.suggested_replies.polite || data.suggested_replies.local) && (
+        <div className="space-y-2.5 pt-2 border-t border-[#F0EBE4]">
+          <h3 className="text-sm font-bold text-[#1F1A17]">{ui.howToReply}</h3>
+
+          {data.suggested_replies.polite && (
+            <div className="bg-[#FAF8F5] border border-[#E8E2DA] rounded-xl p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-[#8C827A]">{ui.politeSafe}</div>
+              <p className="text-sm text-[#1F1A17] leading-relaxed">
+                {data.suggested_replies.polite}
+              </p>
+              {data.suggested_replies.polite_translation &&
+                data.suggested_replies.polite_translation.trim().toLowerCase() !==
+                  data.suggested_replies.polite.trim().toLowerCase() && (
+                  <p className="text-xs text-[#6E655F]">
+                    {data.suggested_replies.polite_translation}
+                  </p>
+                )}
+              <div className="flex items-center gap-2 pt-0.5">
                 <button
                   type="button"
-                  onClick={() => handleCopySentence(data.suggested_replies!.polite!, 90)}
-                  className={`shrink-0 px-2 py-1 rounded-lg border text-[11px] transition cursor-pointer ${
-                    copiedIndex === 90
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-white border-slate-200 text-slate-800 hover:bg-amber-50 hover:border-amber-300"
+                  onClick={() => handleCopy(data.suggested_replies!.polite!, "reply-polite")}
+                  className={`px-3 py-1 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                    copiedKey === "reply-polite"
+                      ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+                      : "bg-white border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E]"
                   }`}
                 >
-                  {copiedIndex === 90 ? "✓" : "📋"}
+                  {copiedKey === "reply-polite" ? `✓ ${ui.copied}` : `📋 ${ui.copy}`}
                 </button>
-              </div>
-            )}
-            {data.suggested_replies.local && (
-              <div className="bg-slate-50 p-2.5 rounded-xl text-xs text-slate-700 flex items-start justify-between gap-2">
-                <p>
-                  <strong>Local:</strong> {data.suggested_replies.local}
-                </p>
                 <button
                   type="button"
-                  onClick={() => handleCopySentence(data.suggested_replies!.local!, 91)}
-                  className={`shrink-0 px-2 py-1 rounded-lg border text-[11px] transition cursor-pointer ${
-                    copiedIndex === 91
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-white border-slate-200 text-slate-800 hover:bg-amber-50 hover:border-amber-300"
-                  }`}
+                  onClick={() => speakText(data.suggested_replies!.polite!)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-[#E8E2DA] text-xs text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E] transition cursor-pointer"
                 >
-                  {copiedIndex === 91 ? "✓" : "📋"}
+                  🔊
                 </button>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
 
-        <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-          Apa Cakap • Manglish &amp; Dialect Cultural Decoder
+          {data.suggested_replies.local && (
+            <div className="bg-[#FAF8F5] border border-[#E8E2DA] rounded-xl p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-[#8C827A]">{ui.casualLocal}</div>
+              <p className="text-sm text-[#1F1A17] leading-relaxed">
+                {data.suggested_replies.local}
+              </p>
+              {data.suggested_replies.local_translation &&
+                data.suggested_replies.local_translation.trim().toLowerCase() !==
+                  data.suggested_replies.local.trim().toLowerCase() && (
+                  <p className="text-xs text-[#6E655F]">
+                    {data.suggested_replies.local_translation}
+                  </p>
+                )}
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(data.suggested_replies!.local!, "reply-local")}
+                  className={`px-3 py-1 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                    copiedKey === "reply-local"
+                      ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+                      : "bg-white border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E]"
+                  }`}
+                >
+                  {copiedKey === "reply-local" ? `✓ ${ui.copied}` : `📋 ${ui.copy}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => speakText(data.suggested_replies!.local!)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-[#E8E2DA] text-xs text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E] transition cursor-pointer"
+                >
+                  🔊
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

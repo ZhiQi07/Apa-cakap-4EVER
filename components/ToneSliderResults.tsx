@@ -1,39 +1,48 @@
 "use client";
 
-import { speakText } from "./speak";
 import { useEffect, useState } from "react";
+import { speakText } from "./speak";
+import { UiStrings } from "../lib/languages";
 
 export interface ToneLevel {
   level: number;
+  short_label?: string;
   label: string;
   text: string;
-  speak_text?: string;
-  spoken_text?: string;
-  pronunciation?: string;
+  translation?: string;
 }
 
-export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
+interface ToneSliderResultsProps {
+  levels: ToneLevel[];
+  ui: UiStrings;
+  isLevelBookmarked: (level: ToneLevel) => boolean;
+  onToggleBookmarkLevel: (level: ToneLevel) => void;
+}
+
+const FALLBACK_SHORT_LABELS = ["Formal", "Office", "Mamak", "Rojak"];
+
+export default function ToneSliderResults({
+  levels,
+  ui,
+  isLevelBookmarked,
+  onToggleBookmarkLevel,
+}: ToneSliderResultsProps) {
+  const [selectedIndex, setSelectedIndex] = useState(1);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    setSelectedIndex(0);
+    setSelectedIndex(levels.length > 1 ? 1 : 0);
   }, [levels]);
 
   if (!levels || !levels.length) return null;
 
-  const maxIndex = levels.length - 1;
-  const safeIndex = Math.min(Math.max(selectedIndex, 0), maxIndex);
+  const safeIndex = Math.min(Math.max(selectedIndex, 0), levels.length - 1);
   const current = levels[safeIndex];
-
-  const ilmuspokeText =
-    current.speak_text?.trim() ||
-    current.spoken_text?.trim() ||
-    current.pronunciation?.trim() ||
-    current.text;
+  const shortLabel =
+    current.short_label || FALLBACK_SHORT_LABELS[safeIndex] || current.label;
+  const bookmarked = isLevelBookmarked(current);
 
   const handleCopy = async () => {
-    // Copy only the level currently shown on the slider.
     try {
       await navigator.clipboard.writeText(current.text);
       setCopied(true);
@@ -44,57 +53,96 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold uppercase text-amber-600">Tone Levels Preview</span>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">
-              {safeIndex + 1} / {levels.length}
-            </span>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className={`shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer ${
-                copied
-                  ? "bg-emerald-600 text-white border-emerald-600"
-                  : "bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-800"
-              }`}
-            >
-              {copied ? "✓ Copied!" : "📋 Copy"}
-            </button>
-          </div>
+    <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#E8E2DA] shadow-2xs space-y-4">
+      {/* Header + Active Level Pill */}
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-[#1F1A17]">{ui.toneOutputTitle}</h3>
+        <span className="text-xs font-semibold bg-[#EBF3FA] text-[#2B6CB0] px-2.5 py-1 rounded-full">
+          Level {current.level} • {shortLabel}
+        </span>
+      </div>
+
+      {/* 4-Segment Selector Bar */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-4 gap-1 bg-[#F3EFEA] p-1 rounded-xl">
+          {levels.map((lvl, idx) => {
+            const active = idx === safeIndex;
+            const segName =
+              lvl.short_label || FALLBACK_SHORT_LABELS[idx] || `Level ${lvl.level}`;
+            return (
+              <button
+                key={lvl.level}
+                type="button"
+                onClick={() => setSelectedIndex(idx)}
+                className={`py-2 px-1 text-xs rounded-lg transition truncate cursor-pointer ${
+                  active
+                    ? "bg-[#8B1E1E] text-white font-semibold"
+                    : "text-[#5C534D] hover:text-[#1F1A17] font-medium"
+                }`}
+              >
+                {lvl.level}. {segName}
+              </button>
+            );
+          })}
         </div>
 
-        <input
-          type="range"
-          min={0}
-          max={maxIndex}
-          step={1}
-          value={safeIndex}
-          onChange={(e) => setSelectedIndex(Number(e.target.value))}
-          className="w-full accent-amber-500 cursor-pointer"
-        />
+        <div className="flex items-center justify-between text-[11px] text-[#8C827A] px-1">
+          <span>Dewan Bahasa</span>
+          <span>Full Rojak / Pasar</span>
+        </div>
+      </div>
 
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2">
-          <div>
-            <div className="text-xs font-semibold text-slate-500">
-              Level {current.level}: {current.label}
-            </div>
-            <p className="text-sm text-slate-900 mt-0.5">{current.text}</p>
-          </div>
+      {/* Output Quote Card */}
+      <div className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E8E2DA] space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[#8C827A]">{current.label}</span>
           <button
             type="button"
-            onClick={() => speakText(ilmuspokeText)}
-            className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-medium hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
+            title="Listen to pronunciation"
+            onClick={() => speakText(current.text)}
+            className="w-7 h-7 rounded-full bg-white border border-[#E8E2DA] text-[#5C534D] hover:border-[#8B1E1E] hover:text-[#8B1E1E] flex items-center justify-center transition cursor-pointer"
           >
-            🔊 Listen
+            🔊
           </button>
         </div>
 
-        <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-          Apa Cakap • Manglish &amp; Dialect Cultural Decoder
-        </div>
+        <p className="text-base font-medium text-[#1F1A17] leading-snug">
+          &ldquo;{current.text}&rdquo;
+        </p>
+
+        {current.translation &&
+          current.translation.trim().toLowerCase() !== current.text.trim().toLowerCase() && (
+            <p className="text-xs text-[#6E655F] pt-0.5">{current.translation}</p>
+          )}
+      </div>
+
+      {/* Copy Text + Bookmark Buttons */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            copied
+              ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+              : "bg-white border-[#E8E2DA] text-[#1F1A17] hover:border-[#8B1E1E] hover:text-[#8B1E1E]"
+          }`}
+        >
+          <span>{copied ? "✓" : "📋"}</span>
+          <span>{copied ? ui.copied : ui.copyText}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onToggleBookmarkLevel(current)}
+          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            bookmarked
+              ? "bg-[#8B1E1E] text-white border-[#8B1E1E]"
+              : "bg-white border-[#E8E2DA] text-[#1F1A17] hover:border-[#8B1E1E] hover:text-[#8B1E1E]"
+          }`}
+        >
+          <span>{bookmarked ? "🔖" : "🏷️"}</span>
+          <span>{bookmarked ? ui.bookmarked : ui.bookmark}</span>
+        </button>
       </div>
     </div>
   );
