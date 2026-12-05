@@ -1,7 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const RATE_LIMIT_MAX = 15;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const requestTimestamps = new Map<string, number[]>();
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const timestamps = (requestTimestamps.get(ip) || []).filter(
+    (t) => now - t < RATE_LIMIT_WINDOW_MS
+  );
+  if (timestamps.length >= RATE_LIMIT_MAX) {
+    requestTimestamps.set(ip, timestamps);
+    return true;
+  }
+  timestamps.push(now);
+  requestTimestamps.set(ip, timestamps);
+  return false;
+}
+
 const DECODE_SYSTEM_PROMPT =
-  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string" }], "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. Include 2 to 5 key slang_chips. Output raw JSON only with no markdown.';
+  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string" }], "vibe_tag": "string (2-3 word social intent tag such as Friendly Banter, Polite Negotiation, Passive-Aggressive, Urgent Request, or Playful Teasing)", "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. Include 2 to 5 key slang_chips. Output raw JSON only with no markdown.';
 
 const SLIDER_SYSTEM_PROMPT =
   'You are a Malaysian communication expert. Rewrite the user\'s input sentence into 4 distinct Malaysian register levels while preserving the exact core meaning. Return ONLY a valid JSON object with this exact structure: { "levels": [ { "level": 1, "label": "Dewan Bahasa / Formal", "text": "string (proper formal Bahasa Melayu or polite formal English)" }, { "level": 2, "label": "KL Office / Polite Casual", "text": "string (natural Malaysian workplace English/BM)" }, { "level": 3, "label": "Mamak / Friend Group", "text": "string (warm everyday Manglish among friends)" }, { "level": 4, "label": "Full Rojak / Pasar", "text": "string (expressive local street slang with lah/leh/lor/weh/bos)" } ] }. Output raw JSON only with no markdown.';
@@ -29,6 +47,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const clientIp = req.headers.get("x-forwarded-for") || "local";
+  if (isRateLimited(clientIp)) {
+    return NextResponse.json(
+      { error: "Too many requests. Please wait a minute and try again." },
+      { status: 429 }
+    );
+  }
+
   try {
     const body = await req.json();
     const { mode, text } = body ?? {};
@@ -52,6 +78,7 @@ export async function POST(req: NextRequest) {
 
     const response = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -89,6 +116,12 @@ export async function POST(req: NextRequest) {
     const parsed = extractJson(content);
     return NextResponse.json(parsed, { status: 200 });
   } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json(
+        { error: "ILMU took too long to respond. Please try again." },
+        { status: 504 }
+      );
+    }
     console.error("Decode route error:", error);
     return NextResponse.json(
       { error: "Failed to process AI response." },
