@@ -1,5 +1,6 @@
 "use client";
 
+import { speakText } from "./speak";
 import { useEffect, useRef, useState } from "react";
 import { toPng } from "html-to-image";
 
@@ -67,11 +68,21 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
           className="w-full accent-amber-500 cursor-pointer"
         />
 
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-          <div className="text-xs font-semibold text-slate-500">
-            Level {current.level}: {current.label}
+        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-slate-500">
+              Level {current.level}: {current.label}
+            </div>
+            <p className="text-sm text-slate-900 mt-0.5">{current.text}</p>
           </div>
-          <p className="text-sm text-slate-900 mt-0.5">{current.text}</p>
+          <button
+            type="button"
+            data-export-ignore="true"
+            onClick={() => speakText(current.text)}
+            className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-medium hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
+          >
+            🔊 Listen
+          </button>
         </div>
 
         <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">

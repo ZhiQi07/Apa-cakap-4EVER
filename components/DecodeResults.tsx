@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { toPng } from "html-to-image";
+import { speakText } from "./speak";
 
 export interface DecodeData {
   variety?: string;
@@ -108,8 +109,17 @@ export default function DecodeResults({ data }: { data: DecodeData }) {
           </div>
 
           {selectedChip && (
-            <div className="mt-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-800">
-              <strong>{selectedChip.term}:</strong> {selectedChip.meaning}
+            <div className="mt-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-800 flex items-center justify-between gap-2">
+              <div>
+                <strong>{selectedChip.term}:</strong> {selectedChip.meaning}
+              </div>
+              <button
+                type="button"
+                onClick={() => speakText(selectedChip.term)}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-slate-800 font-medium hover:bg-amber-100 transition cursor-pointer"
+              >
+                🔊 Listen
+              </button>
             </div>
           )}
         </div>
