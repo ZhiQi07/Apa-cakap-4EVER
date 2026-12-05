@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import DecodeResults, { DecodeData } from "../components/DecodeResults";
+import Logo from "../components/Logo";
 import ToneSliderResults, { ToneLevel } from "../components/ToneSliderResults";
 import { speakText } from "../components/speak";
 import {
@@ -427,11 +428,14 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-[#FAF8F5] text-[#1F1A17] px-4 py-6 sm:py-8">
       <div className="max-w-md mx-auto space-y-4">
-        {/* Top App Bar */}
+        {/* Top App Bar with Brand Logo */}
         <header className="flex items-center justify-between gap-2">
-          <h1 className="text-xl font-extrabold tracking-tight text-[#1F1A17]">
-            ApaCakap
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <Logo className="w-8 h-8 shrink-0 shadow-2xs rounded-[10px]" />
+            <h1 className="text-xl font-extrabold tracking-tight text-[#1F1A17]">
+              ApaCakap
+            </h1>
+          </div>
 
           <div className="flex items-center gap-2">
             {/* Global Language Switcher */}
