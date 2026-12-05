@@ -161,6 +161,7 @@ export default function Home() {
     const handleOutside = (e: MouseEvent) => {
       if (langPopoverRef.current && !langPopoverRef.current.contains(e.target as Node)) {
         setLangMenuOpen(false);
+        setLangSearch("");
       }
     };
     document.addEventListener("mousedown", handleOutside);
@@ -437,7 +438,12 @@ export default function Home() {
             <div className="relative" ref={langPopoverRef}>
               <button
                 type="button"
-                onClick={() => setLangMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setLangMenuOpen((prev) => {
+                    if (prev) setLangSearch("");
+                    return !prev;
+                  });
+                }}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white border border-[#E8E2DA] hover:border-[#8B1E1E] text-xs font-semibold text-[#1F1A17] transition cursor-pointer"
                 title="Change output & app language"
               >
