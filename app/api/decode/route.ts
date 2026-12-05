@@ -1,0 +1,98 @@
+import { NextRequest, NextResponse } from "next/server";
+
+const DECODE_SYSTEM_PROMPT =
+  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string" }], "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. Include 2 to 5 key slang_chips. Output raw JSON only with no markdown.';
+
+const SLIDER_SYSTEM_PROMPT =
+  'You are a Malaysian communication expert. Rewrite the user\'s input sentence into 4 distinct Malaysian register levels while preserving the exact core meaning. Return ONLY a valid JSON object with this exact structure: { "levels": [ { "level": 1, "label": "Dewan Bahasa / Formal", "text": "string (proper formal Bahasa Melayu or polite formal English)" }, { "level": 2, "label": "KL Office / Polite Casual", "text": "string (natural Malaysian workplace English/BM)" }, { "level": 3, "label": "Mamak / Friend Group", "text": "string (warm everyday Manglish among friends)" }, { "level": 4, "label": "Full Rojak / Pasar", "text": "string (expressive local street slang with lah/leh/lor/weh/bos)" } ] }. Output raw JSON only with no markdown.';
+
+function extractJson(raw: string): unknown {
+  let content = raw.trim();
+  content = content.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  const first = content.indexOf("{");
+  const last = content.lastIndexOf("}");
+  if (first === -1 || last === -1 || last < first) {
+    throw new Error("No JSON object found in AI response.");
+  }
+  return JSON.parse(content.slice(first, last + 1));
+}
+
+export async function POST(req: NextRequest) {
+  const apiKey = process.env.ILMU_API_KEY;
+  const model = process.env.ILMU_MODEL;
+  const baseUrl = (process.env.ILMU_BASE_URL || "https://api.ilmu.ai/anthropic").replace(/\/+$/, "");
+
+  if (!apiKey || !model) {
+    return NextResponse.json(
+      { error: "Server API key or model is not configured." },
+      { status: 500 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+    const { mode, text } = body ?? {};
+
+    if (
+      typeof text !== "string" ||
+      text.trim().length === 0 ||
+      text.length > 1000
+    ) {
+      return NextResponse.json(
+        { error: "Please enter valid text under 1000 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (mode !== "decode" && mode !== "slider") {
+      return NextResponse.json({ error: "Invalid mode." }, { status: 400 });
+    }
+
+    const systemPrompt = mode === "decode" ? DECODE_SYSTEM_PROMPT : SLIDER_SYSTEM_PROMPT;
+
+    const response = await fetch(`${baseUrl}/v1/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 1024,
+        temperature: 0.4,
+        system: systemPrompt,
+        messages: [{ role: "user", content: text }],
+      }),
+    });
+
+    if (!response.ok) {
+      console.error("Upstream AI error status:", response.status);
+      return NextResponse.json(
+        { error: "Upstream AI service error." },
+        { status: 502 }
+      );
+    }
+
+    const data = await response.json();
+    const content =
+      data.content?.find((block: { type: string; text?: string }) => block.type === "text")
+        ?.text ?? "";
+
+    if (!content) {
+      return NextResponse.json(
+        { error: "Failed to process AI response." },
+        { status: 502 }
+      );
+    }
+
+    const parsed = extractJson(content);
+    return NextResponse.json(parsed, { status: 200 });
+  } catch (error) {
+    console.error("Decode route error:", error);
+    return NextResponse.json(
+      { error: "Failed to process AI response." },
+      { status: 502 }
+    );
+  }
+}
