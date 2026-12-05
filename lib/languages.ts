@@ -17,7 +17,7 @@ export const GLOBAL_LANGUAGES: GlobalLanguage[] = [
   { code: "id", label: "Indonesian", nativeLabel: "Bahasa Indonesia", speechLang: "id-ID" },
   { code: "th", label: "Thai", nativeLabel: "ไทย", speechLang: "th-TH" },
   { code: "vi", label: "Vietnamese", nativeLabel: "Tiếng Việt", speechLang: "vi-VN" },
-  { code: "tl", label: "Filipino / Tagalog", nativeLabel: "Tagalog", speechLang: "fil-PH" },
+  { code: "tl", label: "Filipino / Tagalog", nativeLabel: "Tagalog", speechLang: "tl-PH" },
   { code: "hi", label: "Hindi", nativeLabel: "हिन्दी", speechLang: "hi-IN" },
   { code: "ar", label: "Arabic", nativeLabel: "العربية", speechLang: "ar-SA" },
   { code: "es", label: "Spanish", nativeLabel: "Español", speechLang: "es-ES" },

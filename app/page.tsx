@@ -45,14 +45,6 @@ const QUICK_SCENARIOS = [
   },
 ];
 
-const DECODE_MIC_LANGS = [
-  { label: "MY", speechLang: "en-MY" },
-  { label: "BM", speechLang: "ms-MY" },
-  { label: "中文", speechLang: "zh-CN" },
-  { label: "粵", speechLang: "zh-HK" },
-  { label: "தமிழ்", speechLang: "ta-IN" },
-];
-
 const STORAGE_PHRASES_KEY = "apacakap_saved_phrases_v1";
 const STORAGE_LANG_KEY = "apacakap_output_lang_v1";
 
@@ -70,12 +62,16 @@ interface SpeechRecognitionEventLike {
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
+
 interface SpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -99,12 +95,12 @@ export default function Home() {
   const [savedPhrases, setSavedPhrases] = useState<SavedPhrase[]>([]);
   const [copiedSavedId, setCopiedSavedId] = useState<string | null>(null);
 
-  // Voice Input State (Option 2 Progressive Mic)
+  // Voice Input State
   const [speechSupported, setSpeechSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [decodeSpeechLang, setDecodeSpeechLang] = useState("en-MY");
   const [speakSpeechLang, setSpeakSpeechLang] = useState("en-MY");
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const userStoppedRef = useRef(false);
   const baseTextBeforeSpeechRef = useRef("");
   const abortControllerRef = useRef<AbortController | null>(null);
   const langPopoverRef = useRef<HTMLDivElement>(null);
@@ -113,6 +109,7 @@ export default function Home() {
   const ui = useMemo(() => getUiStrings(outputLangCode), [outputLangCode]);
 
   const stopListening = () => {
+    userStoppedRef.current = true;
     if (recognitionRef.current) {
       const oldRec = recognitionRef.current;
       recognitionRef.current = null;
@@ -140,9 +137,6 @@ export default function Home() {
         setOutputLangCode(savedLang);
         const langObj = getLanguageByCode(savedLang);
         setSpeakSpeechLang(langObj.speechLang);
-        if (["en-MY", "ms-MY", "zh-CN", "zh-HK", "ta-IN"].includes(langObj.speechLang)) {
-          setDecodeSpeechLang(langObj.speechLang);
-        }
       }
     } catch {
       // Ignore storage errors
@@ -175,9 +169,22 @@ export default function Home() {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [langMenuOpen]);
 
-  const startListening = (targetSpeechLang: string) => {
-    if (typeof window === "undefined") return;
-    stopListening();
+  // Starts speech recognition with an automatic fallback chain so unsupported browser locales never unclick the mic
+  const startListeningChain = (langQueue: string[]) => {
+    if (typeof window === "undefined" || langQueue.length === 0) return;
+
+    if (recognitionRef.current) {
+      const oldRec = recognitionRef.current;
+      recognitionRef.current = null;
+      oldRec.onresult = null;
+      oldRec.onerror = null;
+      oldRec.onend = null;
+      try {
+        oldRec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
 
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -186,14 +193,31 @@ export default function Home() {
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) return;
 
+    const currentLang = langQueue[0];
     const recognition = new SpeechRec();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = targetSpeechLang;
+    recognition.lang = currentLang;
 
+    userStoppedRef.current = false;
     baseTextBeforeSpeechRef.current = text.trim();
+    const startedAt = Date.now();
+    let gotAnyResult = false;
+    let retriedFallback = false;
+
+    const retryNextInQueue = () => {
+      if (retriedFallback || userStoppedRef.current || langQueue.length <= 1) return false;
+      retriedFallback = true;
+      const nextLang = langQueue[1];
+      if (mode === "slider") {
+        setSpeakSpeechLang(nextLang);
+      }
+      startListeningChain(langQueue.slice(1));
+      return true;
+    };
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
+      gotAnyResult = true;
       let transcriptChunk = "";
       for (let i = 0; i < event.results.length; i++) {
         transcriptChunk += event.results[i][0].transcript;
@@ -203,18 +227,33 @@ export default function Home() {
       setText(combined.slice(0, 800));
     };
 
-    recognition.onerror = () => {
-      if (recognitionRef.current === recognition) {
+    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+      if (recognitionRef.current !== recognition) return;
+      const errCode = event?.error || "";
+
+      if (errCode === "not-allowed" || errCode === "service-not-allowed") {
         recognitionRef.current = null;
         setIsListening(false);
+        setError("Microphone access was blocked. Please allow microphone permission in your browser.");
+        return;
       }
+
+      if (retryNextInQueue()) return;
+
+      recognitionRef.current = null;
+      setIsListening(false);
     };
 
     recognition.onend = () => {
-      if (recognitionRef.current === recognition) {
-        recognitionRef.current = null;
-        setIsListening(false);
+      if (recognitionRef.current !== recognition) return;
+
+      // If browser immediately dropped an unsupported locale (< 450ms with no audio captured), try fallback
+      if (!gotAnyResult && Date.now() - startedAt < 450 && retryNextInQueue()) {
+        return;
       }
+
+      recognitionRef.current = null;
+      setIsListening(false);
     };
 
     recognitionRef.current = recognition;
@@ -222,8 +261,10 @@ export default function Home() {
     try {
       recognition.start();
     } catch {
-      recognitionRef.current = null;
-      setIsListening(false);
+      if (!retryNextInQueue()) {
+        recognitionRef.current = null;
+        setIsListening(false);
+      }
     }
   };
 
@@ -231,8 +272,15 @@ export default function Home() {
     if (isListening) {
       stopListening();
     } else {
-      const langToUse = mode === "decode" ? decodeSpeechLang : speakSpeechLang;
-      startListening(langToUse);
+      setError("");
+      if (mode === "decode") {
+        // Option 1: Single clean mic button for Malay / English / Manglish with safe fallbacks
+        startListeningChain(["en-MY", "ms-MY", "en-SG", "en-US"]);
+      } else {
+        // Speak Local: Syncs to selected global language, falling back safely if unsupported by browser
+        const uniqueChain = Array.from(new Set([speakSpeechLang, "en-MY", "en-US"]));
+        startListeningChain(uniqueChain);
+      }
     }
   };
 
@@ -302,11 +350,6 @@ export default function Home() {
     setLangSearch("");
     const langObj = getLanguageByCode(code);
     setSpeakSpeechLang(langObj.speechLang);
-    if (["en-MY", "ms-MY", "zh-CN", "zh-HK", "ta-IN"].includes(langObj.speechLang)) {
-      setDecodeSpeechLang(langObj.speechLang);
-    } else {
-      setDecodeSpeechLang("en-MY");
-    }
     try {
       localStorage.setItem(STORAGE_LANG_KEY, code);
     } catch {
@@ -634,7 +677,7 @@ export default function Home() {
                     className="w-full resize-none bg-transparent px-3.5 pt-3 pb-11 text-sm text-[#1F1A17] placeholder:text-[#A39A92] focus:outline-none"
                   />
 
-                  {/* Bottom-Left Round Mic (+ Progressive Language Strip When Active) & Bottom-Right Counter */}
+                  {/* Bottom-Left Round Mic & Bottom-Right Counter */}
                   <div className="absolute bottom-2 left-2.5 right-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                       {speechSupported && (
@@ -663,29 +706,7 @@ export default function Home() {
                         </button>
                       )}
 
-                      {/* Option 2 Progressive Language Pill: Appears ONLY while listening */}
-                      {isListening && mode === "decode" && (
-                        <div className="flex items-center gap-1 bg-white border border-[#E5C5C5] rounded-full px-1.5 py-0.5">
-                          {DECODE_MIC_LANGS.map((opt) => (
-                            <button
-                              key={opt.speechLang}
-                              type="button"
-                              onClick={() => {
-                                setDecodeSpeechLang(opt.speechLang);
-                                startListening(opt.speechLang);
-                              }}
-                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold transition cursor-pointer ${
-                                decodeSpeechLang === opt.speechLang
-                                  ? "bg-[#8B1E1E] text-white"
-                                  : "text-[#6E655F] hover:text-[#1F1A17]"
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
+                      {/* Speak Local Active Language Pill (only appears while listening on Speak Local) */}
                       {isListening && mode === "slider" && (
                         <div className="flex items-center gap-1 bg-white border border-[#E5C5C5] rounded-full px-2 py-0.5">
                           <span className="text-[10px] font-semibold text-[#8B1E1E]">
@@ -696,7 +717,7 @@ export default function Home() {
                             value={speakSpeechLang}
                             onChange={(e) => {
                               setSpeakSpeechLang(e.target.value);
-                              startListening(e.target.value);
+                              startListeningChain([e.target.value, "en-US"]);
                             }}
                             className="text-[10px] font-semibold text-[#1F1A17] bg-transparent focus:outline-none cursor-pointer"
                           >
