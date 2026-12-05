@@ -9,6 +9,7 @@ import {
   getLanguageByCode,
   getUiStrings,
   GLOBAL_LANGUAGES,
+  GlobalLanguage,
   SavedPhrase,
 } from "../lib/languages";
 
@@ -235,6 +236,66 @@ export default function Home() {
     }
   };
 
+  const handleAnalyze = async (presetText?: string, overrideLang?: GlobalLanguage) => {
+    const queryText = (typeof presetText === "string" ? presetText : text).trim();
+    if (!queryText) return;
+
+    stopListening();
+    if (typeof presetText === "string") {
+      setText(presetText);
+    }
+
+    const activeLang = overrideLang || selectedLang;
+    const outputLangParam =
+      activeLang.code === "en"
+        ? "English"
+        : `${activeLang.label} (${activeLang.nativeLabel})`;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setLoading(true);
+    setError("");
+    setResult(null);
+
+    try {
+      const response = await fetch("/api/decode", {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          text: queryText,
+          sender: mode === "decode" ? sender : undefined,
+          outputLang: outputLangParam,
+        }),
+      });
+
+      const rawText = await response.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error("Backend API returned an invalid response.");
+      }
+
+      if (!response.ok) {
+        const errObj = data as { error?: string };
+        throw new Error(errObj.error || `Request failed (${response.status})`);
+      }
+
+      setResult(data as ApiResult);
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      const message =
+        err instanceof Error ? err.message : "Something went wrong while connecting to ILMU.";
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSelectGlobalLanguage = (code: string) => {
     setOutputLangCode(code);
     setLangMenuOpen(false);
@@ -250,6 +311,11 @@ export default function Home() {
       localStorage.setItem(STORAGE_LANG_KEY, code);
     } catch {
       // Ignore storage errors
+    }
+
+    // Automatically re-translate active results on screen when switching app language
+    if (!phrasebookOpen && result && text.trim()) {
+      handleAnalyze(undefined, langObj);
     }
   };
 
@@ -293,60 +359,6 @@ export default function Home() {
     setText("");
     setResult(null);
     setError("");
-  };
-
-  const handleAnalyze = async (presetText?: string) => {
-    const queryText = (typeof presetText === "string" ? presetText : text).trim();
-    if (!queryText) return;
-
-    stopListening();
-    if (typeof presetText === "string") {
-      setText(presetText);
-    }
-
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setLoading(true);
-    setError("");
-    setResult(null);
-
-    try {
-      const response = await fetch("/api/decode", {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          text: queryText,
-          sender: mode === "decode" ? sender : undefined,
-          outputLang: selectedLang.label,
-        }),
-      });
-
-      const rawText = await response.text();
-      let data: unknown;
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        throw new Error("Backend API returned an invalid response.");
-      }
-
-      if (!response.ok) {
-        const errObj = data as { error?: string };
-        throw new Error(errObj.error || `Request failed (${response.status})`);
-      }
-
-      setResult(data as ApiResult);
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      const message =
-        err instanceof Error ? err.message : "Something went wrong while connecting to ILMU.";
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
   };
 
   const filteredLanguages = useMemo(() => {

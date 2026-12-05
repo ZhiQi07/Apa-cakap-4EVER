@@ -20,38 +20,40 @@ function isRateLimited(ip: string): boolean {
 
 function buildDecodePrompt(sender: string, outputLang: string): string {
   return `You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching.
+
+CRITICAL LANGUAGE RULE: The user's selected output language is "${outputLang}". You MUST write "vibe_tag", "plain_meaning", "subtext", "slang_chips[].meaning", "slang_chips[].origin", "slang_chips[].register", "example_sentences[].translation", "suggested_replies.polite_translation", and "suggested_replies.local_translation" strictly in ${outputLang}. Do NOT write those explanation fields in English unless ${outputLang} is English.
+
 Context: The sender of this message is "${sender}". Tailor your subtext analysis and suggested replies specifically to this relationship dynamic.
-Target explanation language: "${outputLang}". Write plain_meaning, subtext, slang_chips[].meaning, origin, register, example_sentences[].translation, and the reply translations naturally in "${outputLang}".
 
 Return ONLY a valid JSON object with this exact structure:
 {
   "variety": "string (e.g. KL Manglish, Kelantanese Malay, Sabahan Malay, Penang Hokkien-Malay Mix, Workplace English)",
-  "vibe_tag": "string (2-3 word social intent tag in ${outputLang}, e.g. Friends Only, Polite Negotiation, Casual Check-in, Urgent Request)",
-  "plain_meaning": "string (clear translation of the message in ${outputLang})",
-  "plain_meaning_bm": "string (clear standard Bahasa Melayu translation of the message)",
-  "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context in ${outputLang})",
+  "vibe_tag": "string (2-3 word social intent tag written in ${outputLang})",
+  "plain_meaning": "string (clear, natural translation of the user's message written in ${outputLang})",
+  "plain_meaning_bm": "string (clear standard Bahasa Melayu translation of the user's message)",
+  "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context, written in ${outputLang})",
   "slang_chips": [
     {
-      "term": "string (the exact slang word or short phrase from the message)",
-      "meaning": "string (concise 1-4 word gloss in ${outputLang})",
-      "origin": "string (where the term comes from in ${outputLang}, e.g. Malay, Hokkien, Cantonese, Tamil, English)",
-      "register": "string (when it is appropriate to use, in ${outputLang})",
+      "term": "string (the exact slang word or short phrase from the user's message)",
+      "meaning": "string (concise 1-4 word meaning written in ${outputLang})",
+      "origin": "string (language origin written in ${outputLang})",
+      "register": "string (when it is appropriate to use, written in ${outputLang})",
       "speak_text": "string (IMPORTANT: if origin is Mandarin or Cantonese, write the native Chinese characters here like '飲茶' or '打包' so Chinese TTS pronounces it authentically; if origin is Tamil, write native Tamil script like 'மச்சான்'; for Malay, Hokkien, English, or regional dialects, write the natural word or phonetic Malay spelling)",
       "lang": "string (BCP-47 voice code: 'zh-HK' for Cantonese, 'zh-CN' for Mandarin, 'ta-IN' for Tamil, 'en-SG' for pure English, or 'ms-MY' for Malay/Hokkien/dialects)",
       "example_sentences": [
         {
           "text": "string (natural Malaysian example sentence using the term)",
-          "translation": "string (translation in ${outputLang})",
+          "translation": "string (translation of the example sentence written in ${outputLang})",
           "speak_text": "string (natural sentence for TTS)"
         }
       ]
     }
   ],
   "suggested_replies": {
-    "polite": "string (natural polite Malaysian reply appropriate for ${sender})",
-    "polite_translation": "string (translation of polite reply in ${outputLang})",
-    "local": "string (warm, natural local Malaysian reply appropriate for ${sender})",
-    "local_translation": "string (translation of local reply in ${outputLang})"
+    "polite": "string (natural polite Malaysian reply in local BM/Manglish appropriate for ${sender})",
+    "polite_translation": "string (translation of the polite reply written in ${outputLang})",
+    "local": "string (warm, natural local Malaysian reply in local BM/Manglish appropriate for ${sender})",
+    "local_translation": "string (translation of the local reply written in ${outputLang})"
   }
 }
 
@@ -60,7 +62,8 @@ CRITICAL: Focus ONLY on the key slang terms or dialect words in the user's messa
 
 function buildSliderPrompt(outputLang: string): string {
   return `You are a Malaysian communication expert. The user may write in ANY language. Understand their message and rewrite it into 4 distinct Malaysian register levels while preserving the exact core meaning.
-For each level, also provide a concise back-translation in "${outputLang}" so the user understands the exact nuance of that Malaysian version.
+
+CRITICAL LANGUAGE RULE: Keep each level's "text" in authentic Malaysian register (Malay/Manglish), and write each level's "translation" strictly in "${outputLang}". Do NOT write "translation" in English unless "${outputLang}" is English.
 
 Return ONLY a valid JSON object with this exact structure:
 {
@@ -70,28 +73,28 @@ Return ONLY a valid JSON object with this exact structure:
       "short_label": "Formal",
       "label": "Dewan Bahasa (Formal)",
       "text": "string (proper formal Bahasa Melayu or polite formal Malaysian English)",
-      "translation": "string (meaning in ${outputLang})"
+      "translation": "string (meaning of this level written in ${outputLang})"
     },
     {
       "level": 2,
       "short_label": "Office",
       "label": "KL Office (Polite Casual)",
       "text": "string (natural Malaysian workplace English/BM)",
-      "translation": "string (meaning in ${outputLang})"
+      "translation": "string (meaning of this level written in ${outputLang})"
     },
     {
       "level": 3,
       "short_label": "Mamak",
       "label": "Mamak (Friend Group)",
       "text": "string (warm everyday Manglish among friends)",
-      "translation": "string (meaning in ${outputLang})"
+      "translation": "string (meaning of this level written in ${outputLang})"
     },
     {
       "level": 4,
       "short_label": "Rojak",
       "label": "Full Rojak / Pasar",
       "text": "string (expressive local street slang with lah/leh/lor/weh/bos)",
-      "translation": "string (meaning in ${outputLang})"
+      "translation": "string (meaning of this level written in ${outputLang})"
     }
   ]
 }
@@ -168,7 +171,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model,
         max_tokens: 2048,
-        temperature: 0.4,
+        temperature: 0.3,
         system: systemPrompt,
         messages: [{ role: "user", content: text }],
       }),
