@@ -5,22 +5,26 @@ import DecodeResults, { DecodeData } from "../components/DecodeResults";
 import ToneSliderResults, { ToneLevel } from "../components/ToneSliderResults";
 import { speakText } from "../components/speak";
 import {
+  formatSavedCount,
   formatSavedDate,
   getLanguageByCode,
   getUiStrings,
   GLOBAL_LANGUAGES,
   GlobalLanguage,
   SavedPhrase,
+  UiStrings,
 } from "../lib/languages";
 
 type ApiResult = DecodeData | { levels: ToneLevel[] } | null;
 
-const SENDER_OPTIONS = [
-  "General",
-  "Lecturer / Boss",
-  "Mamak / Friend",
-  "Carousell / Seller",
-  "Regional Dialect",
+type SenderKey = "general" | "boss" | "friend" | "seller" | "dialect";
+
+const SENDER_ITEMS: { key: SenderKey; uiKey: keyof UiStrings; apiLabel: string }[] = [
+  { key: "general", uiKey: "senderGeneral", apiLabel: "General" },
+  { key: "boss", uiKey: "senderBoss", apiLabel: "Lecturer / Boss" },
+  { key: "friend", uiKey: "senderFriend", apiLabel: "Mamak / Friend" },
+  { key: "seller", uiKey: "senderSeller", apiLabel: "Carousell / Seller" },
+  { key: "dialect", uiKey: "senderDialect", apiLabel: "Regional Dialect" },
 ];
 
 const DECODE_EXAMPLES = [
@@ -28,21 +32,6 @@ const DECODE_EXAMPLES = [
   "Gano gamok demo? Lama tak dengar berita.",
   "Bah, ndak apa bah tu, rilek jak.",
   "Noted with thanks, let's revisit this next week.",
-];
-
-const QUICK_SCENARIOS = [
-  {
-    chip: "Late to meeting",
-    prompt: "Sorry, I will be 15 minutes late to our meeting",
-  },
-  {
-    chip: "Ask for discount",
-    prompt: "Excuse me, could you please lower the price slightly?",
-  },
-  {
-    chip: "Follow up gently",
-    prompt: "Hi, just following up gently on my previous message.",
-  },
 ];
 
 const STORAGE_PHRASES_KEY = "apacakap_saved_phrases_v1";
@@ -80,7 +69,7 @@ interface SpeechRecognitionInstance {
 export default function Home() {
   const [mode, setMode] = useState<"decode" | "slider">("decode");
   const [text, setText] = useState("");
-  const [sender, setSender] = useState("General");
+  const [senderKey, setSenderKey] = useState<SenderKey>("general");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ApiResult>(null);
@@ -107,6 +96,15 @@ export default function Home() {
 
   const selectedLang = useMemo(() => getLanguageByCode(outputLangCode), [outputLangCode]);
   const ui = useMemo(() => getUiStrings(outputLangCode), [outputLangCode]);
+
+  const quickScenarios = useMemo(
+    () => [
+      { chip: ui.scenarioLateChip, prompt: ui.scenarioLatePrompt },
+      { chip: ui.scenarioDiscountChip, prompt: ui.scenarioDiscountPrompt },
+      { chip: ui.scenarioFollowUpChip, prompt: ui.scenarioFollowUpPrompt },
+    ],
+    [ui]
+  );
 
   const stopListening = () => {
     userStoppedRef.current = true;
@@ -169,7 +167,6 @@ export default function Home() {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [langMenuOpen]);
 
-  // Starts speech recognition with an automatic fallback chain so unsupported browser locales never unclick the mic
   const startListeningChain = (langQueue: string[]) => {
     if (typeof window === "undefined" || langQueue.length === 0) return;
 
@@ -247,7 +244,6 @@ export default function Home() {
     recognition.onend = () => {
       if (recognitionRef.current !== recognition) return;
 
-      // If browser immediately dropped an unsupported locale (< 450ms with no audio captured), try fallback
       if (!gotAnyResult && Date.now() - startedAt < 450 && retryNextInQueue()) {
         return;
       }
@@ -274,10 +270,8 @@ export default function Home() {
     } else {
       setError("");
       if (mode === "decode") {
-        // Option 1: Single clean mic button for Malay / English / Manglish with safe fallbacks
         startListeningChain(["en-MY", "ms-MY", "en-SG", "en-US"]);
       } else {
-        // Speak Local: Syncs to selected global language, falling back safely if unsupported by browser
         const uniqueChain = Array.from(new Set([speakSpeechLang, "en-MY", "en-US"]));
         startListeningChain(uniqueChain);
       }
@@ -299,6 +293,9 @@ export default function Home() {
         ? "English"
         : `${activeLang.label} (${activeLang.nativeLabel})`;
 
+    const senderApiLabel =
+      SENDER_ITEMS.find((item) => item.key === senderKey)?.apiLabel || "General";
+
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -315,7 +312,7 @@ export default function Home() {
         body: JSON.stringify({
           mode,
           text: queryText,
-          sender: mode === "decode" ? sender : undefined,
+          sender: mode === "decode" ? senderApiLabel : undefined,
           outputLang: outputLangParam,
         }),
       });
@@ -356,7 +353,6 @@ export default function Home() {
       // Ignore storage errors
     }
 
-    // Automatically re-translate active results on screen when switching app language
     if (!phrasebookOpen && result && text.trim()) {
       handleAnalyze(undefined, langObj);
     }
@@ -522,8 +518,7 @@ export default function Home() {
               <div>
                 <h2 className="text-base font-bold text-[#1F1A17]">{ui.savedPhrasebook}</h2>
                 <p className="text-xs text-[#8C827A]">
-                  {savedPhrases.length} local Malaysian{" "}
-                  {savedPhrases.length === 1 ? "phrase" : "phrases"}
+                  {formatSavedCount(ui, savedPhrases.length, outputLangCode)}
                 </p>
               </div>
               <button
@@ -744,20 +739,20 @@ export default function Home() {
                   <div className="space-y-2">
                     <p className="text-xs font-semibold text-[#5C534D]">{ui.whoSentThis}</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {SENDER_OPTIONS.map((opt) => {
-                        const active = sender === opt;
+                      {SENDER_ITEMS.map((item) => {
+                        const active = senderKey === item.key;
                         return (
                           <button
-                            key={opt}
+                            key={item.key}
                             type="button"
-                            onClick={() => setSender(opt)}
+                            onClick={() => setSenderKey(item.key)}
                             className={`text-xs px-3 py-1.5 rounded-full border transition cursor-pointer ${
                               active
                                 ? "bg-[#8B1E1E] text-white border-[#8B1E1E] font-semibold"
                                 : "bg-[#FAF8F5] text-[#5C534D] border-[#E8E2DA] hover:border-[#8B1E1E]"
                             }`}
                           >
-                            {opt}
+                            {ui[item.uiKey]}
                           </button>
                         );
                       })}
@@ -788,7 +783,7 @@ export default function Home() {
                 <div className="space-y-2">
                   <p className="text-xs font-semibold text-[#5C534D]">{ui.quickScenarios}</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_SCENARIOS.map((sc, idx) => {
+                    {quickScenarios.map((sc, idx) => {
                       const active = text.trim() === sc.prompt;
                       return (
                         <button
