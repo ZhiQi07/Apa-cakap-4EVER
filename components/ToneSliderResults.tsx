@@ -1,8 +1,7 @@
 "use client";
 
 import { speakText } from "./speak";
-import { useEffect, useRef, useState } from "react";
-import { toPng } from "html-to-image";
+import { useEffect, useState } from "react";
 
 export interface ToneLevel {
   level: number;
@@ -14,9 +13,8 @@ export interface ToneLevel {
 }
 
 export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
-  const cardRef = useRef<HTMLDivElement>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -34,37 +32,38 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
     current.pronunciation?.trim() ||
     current.text;
 
-  const handleExportPng = async () => {
-    if (!cardRef.current || exporting) return;
-    setExporting(true);
+  const handleCopy = async () => {
+    // Copy only the level currently shown on the slider.
     try {
-      const dataUrl = await toPng(cardRef.current, {
-        cacheBust: true,
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-      });
-      const link = document.createElement("a");
-      link.download = `apa-cakap-tone-${current.level}.png`;
-      link.href = dataUrl;
-      link.click();
+      await navigator.clipboard.writeText(current.text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error("Export failed:", err);
-    } finally {
-      setExporting(false);
+      console.error("Copy failed:", err);
     }
   };
 
   return (
     <div className="space-y-3">
-      <div
-        ref={cardRef}
-        className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3"
-      >
-        <div className="flex items-center justify-between">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold uppercase text-amber-600">Tone Levels Preview</span>
-          <span className="text-xs text-slate-500">
-            {safeIndex + 1} / {levels.length}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500">
+              {safeIndex + 1} / {levels.length}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className={`shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full border transition cursor-pointer ${
+                copied
+                  ? "bg-emerald-600 text-white border-emerald-600"
+                  : "bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-800"
+              }`}
+            >
+              {copied ? "✓ Copied!" : "📋 Copy"}
+            </button>
+          </div>
         </div>
 
         <input
@@ -86,7 +85,6 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
           </div>
           <button
             type="button"
-            data-export-ignore="true"
             onClick={() => speakText(ilmuspokeText)}
             className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-medium hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
           >
@@ -98,15 +96,6 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
           Apa Cakap • Manglish &amp; Dialect Cultural Decoder
         </div>
       </div>
-
-      <button
-        type="button"
-        onClick={handleExportPng}
-        disabled={exporting}
-        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-xs font-semibold transition cursor-pointer"
-      >
-        {exporting ? "Exporting PNG..." : "Export PNG"}
-      </button>
     </div>
   );
 }

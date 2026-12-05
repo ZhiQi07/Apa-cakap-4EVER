@@ -13,24 +13,29 @@ function resolveIlmuSpeechText(input: SpeakInput): string {
     return input.trim().replace(/\s+/g, " ");
   }
 
+  // Read the real word/sentence first; phonetic spellings (speak_text etc.)
+  // are a fallback because they sound unnatural when read by a native pack.
   const raw =
+    input.text?.trim() ||
     input.speak_text?.trim() ||
     input.spoken_text?.trim() ||
     input.pronunciation?.trim() ||
-    input.text?.trim() ||
     "";
 
   return raw.replace(/\s+/g, " ");
 }
 
-function resolveIlmuSpeechLang(input: SpeakInput, fallbackLang: string): string {
+function resolveIlmuSpeechLang(input: SpeakInput): string {
+  // ILMU's lang field wins when present (e.g. en-MY, ms-MY, ta-IN).
   if (typeof input === "object" && input.lang?.trim()) {
     return input.lang.trim();
   }
-  return fallbackLang;
+  // Default to Malay: Malaysian slang is mostly Malay-based, and English
+  // voice packs spell out unfamiliar Malay words letter by letter.
+  return "ms-MY";
 }
 
-export function speakText(input: SpeakInput, lang: string = "ms-MY") {
+export function speakText(input: SpeakInput) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return;
   }
@@ -40,16 +45,20 @@ export function speakText(input: SpeakInput, lang: string = "ms-MY") {
   const spokenContent = resolveIlmuSpeechText(input);
   if (!spokenContent) return;
 
-  const targetLang = resolveIlmuSpeechLang(input, lang);
+  const targetLang = resolveIlmuSpeechLang(input);
+  const isEnglish = targetLang.toLowerCase().startsWith("en");
   const utterance = new SpeechSynthesisUtterance(spokenContent);
-  utterance.rate = 1.1;
+  utterance.rate = 0.95;
 
   const voices = window.speechSynthesis.getVoices();
-  const preferredVoice =
-    voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase())) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("ms")) ||
-    voices.find((v) => v.lang.toLowerCase().startsWith("id")) ||
-    voices.find((v) => v.lang.toLowerCase().includes("my"));
+
+  // English content: English voice pack.
+  // Malay/dialect content: Malay voice pack, then Indonesian (closest accent).
+  const preferredVoice = isEnglish
+    ? voices.find((v) => v.lang.toLowerCase().startsWith("en"))
+    : voices.find((v) => v.lang.toLowerCase().startsWith("ms")) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith("id")) ||
+      voices.find((v) => v.lang.toLowerCase().includes("my"));
 
   if (preferredVoice) {
     utterance.voice = preferredVoice;
