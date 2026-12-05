@@ -8,6 +8,9 @@ export interface ToneLevel {
   level: number;
   label: string;
   text: string;
+  speak_text?: string;
+  spoken_text?: string;
+  pronunciation?: string;
 }
 
 export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
@@ -24,6 +27,12 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
   const maxIndex = levels.length - 1;
   const safeIndex = Math.min(Math.max(selectedIndex, 0), maxIndex);
   const current = levels[safeIndex];
+
+  const ilmuspokeText =
+    current.speak_text?.trim() ||
+    current.spoken_text?.trim() ||
+    current.pronunciation?.trim() ||
+    current.text;
 
   const handleExportPng = async () => {
     if (!cardRef.current || exporting) return;
@@ -78,7 +87,7 @@ export default function ToneSliderResults({ levels }: { levels: ToneLevel[] }) {
           <button
             type="button"
             data-export-ignore="true"
-            onClick={() => speakText(current.text)}
+            onClick={() => speakText(ilmuspokeText)}
             className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-xs font-medium hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
           >
             🔊 Listen

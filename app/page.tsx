@@ -6,7 +6,7 @@ import ToneSliderResults, { ToneLevel } from "../components/ToneSliderResults";
 
 type ApiResult = DecodeData | { levels: ToneLevel[] } | null;
 
-const PRESETS = {
+const PRESETS: Record<"decode" | "slider", string[]> = {
   decode: [
     "Boss, boleh kawtim sikit tak? Jangan buat dek je.",
     "Nanti I roger balik, tengah jem gila kat Federal.",
@@ -161,7 +161,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* 4 Preset Example Buttons (2 per tab) */}
+          {/* Preset Example Buttons */}
           <div className="space-y-2">
             <p className="text-xs font-medium text-slate-400">Try an example (1-click):</p>
             <div className="flex flex-col gap-2">

@@ -1,15 +1,31 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { toPng } from "html-to-image";
 import { speakText } from "./speak";
+
+export interface SlangExample {
+  text: string;
+  translation?: string;
+  speak_text?: string;
+}
+
+export interface SlangChip {
+  term: string;
+  meaning: string;
+  origin?: string;
+  register?: string;
+  speak_text?: string;
+  spoken_text?: string;
+  pronunciation?: string;
+  lang?: string;
+  example_sentences?: SlangExample[];
+}
 
 export interface DecodeData {
   variety?: string;
   vibe_tag?: string;
   plain_meaning: string;
   subtext: string;
-  slang_chips?: { term: string; meaning: string }[];
+  slang_chips?: SlangChip[];
   suggested_replies?: {
     polite?: string;
     local?: string;
@@ -17,52 +33,23 @@ export interface DecodeData {
 }
 
 export default function DecodeResults({ data }: { data: DecodeData }) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [selectedChipIndex, setSelectedChipIndex] = useState<number | null>(null);
-  const [exporting, setExporting] = useState(false);
-
   if (!data) return null;
 
   const chips = data.slang_chips ?? [];
-  const selectedChip =
-    selectedChipIndex !== null ? chips[selectedChipIndex] ?? null : null;
 
-  const handleChipClick = (index: number) => {
-    setSelectedChipIndex((prev) => (prev === index ? null : index));
-  };
-
-  const handleExportPng = async () => {
-    if (!cardRef.current || exporting) return;
-    setExporting(true);
-    try {
-      const dataUrl = await toPng(cardRef.current, {
-        cacheBust: true,
-        pixelRatio: 2,
-        backgroundColor: "#ffffff",
-        filter: (node) => {
-          if (node instanceof HTMLElement && node.dataset.exportIgnore === "true") {
-            return false;
-          }
-          return true;
-        },
-      });
-      const link = document.createElement("a");
-      link.download = "apa-cakap-decode.png";
-      link.href = dataUrl;
-      link.click();
-    } catch (err) {
-      console.error("Export failed:", err);
-    } finally {
-      setExporting(false);
-    }
-  };
+  // One ILMU-style speech object per chip: prefer the phonetic fields,
+  // fall back to the plain term. lang steers which voice TTS picks.
+  const chipSpeech = (chip: SlangChip) => ({
+    speak_text: chip.speak_text,
+    spoken_text: chip.spoken_text,
+    pronunciation: chip.pronunciation,
+    text: chip.term,
+    lang: chip.lang,
+  });
 
   return (
     <div className="space-y-3">
-      <div
-        ref={cardRef}
-        className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4"
-      >
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-wrap gap-2">
           {data.variety && (
             <span className="text-xs font-semibold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">
@@ -87,41 +74,70 @@ export default function DecodeResults({ data }: { data: DecodeData }) {
         </div>
 
         <div>
-          <span className="text-xs font-bold uppercase text-amber-600">Slang Chips</span>
-          <div className="flex flex-wrap gap-2 mt-1.5">
-            {chips.map((chip, i) => {
-              const isSelected = selectedChipIndex === i;
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => handleChipClick(i)}
-                  className={`text-xs border px-2.5 py-1 rounded-full transition cursor-pointer ${
-                    isSelected
-                      ? "bg-amber-500 text-white border-amber-500 font-semibold"
-                      : "bg-amber-50 border-amber-200 text-slate-800 hover:bg-amber-100"
-                  }`}
-                >
-                  {chip.term}
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedChip && (
-            <div className="mt-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-800 flex items-center justify-between gap-2">
-              <div>
-                <strong>{selectedChip.term}:</strong> {selectedChip.meaning}
-              </div>
-              <button
-                type="button"
-                onClick={() => speakText(selectedChip.term)}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-slate-800 font-medium hover:bg-amber-100 transition cursor-pointer"
+          <span className="text-xs font-bold uppercase text-amber-600">Slang Wiki</span>
+          <div className="space-y-2 mt-1.5">
+            {chips.map((chip, i) => (
+              <div
+                key={i}
+                className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-800 space-y-2.5"
               >
-                🔊 Listen
-              </button>
-            </div>
-          )}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold bg-amber-500 text-white px-2.5 py-0.5 rounded-full">
+                    {chip.term}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => speakText(chipSpeech(chip))}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-slate-800 font-medium hover:bg-amber-100 transition cursor-pointer"
+                  >
+                    🔊 Pronounce
+                  </button>
+                </div>
+
+                <p>
+                  <strong>Meaning:</strong> {chip.meaning}
+                </p>
+
+                {chip.origin && (
+                  <p>
+                    <strong>Origin:</strong> {chip.origin}
+                  </p>
+                )}
+
+                {chip.register && (
+                  <p>
+                    <strong>When to Use:</strong> {chip.register}
+                  </p>
+                )}
+
+                {chip.example_sentences && chip.example_sentences.length > 0 && (
+                  <div className="space-y-1.5">
+                    <strong>Examples:</strong>
+                    {chip.example_sentences.map((ex, j) => (
+                      <div
+                        key={j}
+                        className="bg-white/80 p-2 rounded-lg flex items-start justify-between gap-2"
+                      >
+                        <div>
+                          <p className="text-slate-900">{ex.text}</p>
+                          {ex.translation && (
+                            <p className="text-slate-500 mt-0.5">{ex.translation}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => speakText(ex.speak_text?.trim() || ex.text)}
+                          className="shrink-0 px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer"
+                        >
+                          🔊
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
 
         {data.suggested_replies && (
@@ -144,15 +160,6 @@ export default function DecodeResults({ data }: { data: DecodeData }) {
           Apa Cakap • Manglish &amp; Dialect Cultural Decoder
         </div>
       </div>
-
-      <button
-        type="button"
-        onClick={handleExportPng}
-        disabled={exporting}
-        className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-xs font-semibold transition cursor-pointer"
-      >
-        {exporting ? "Exporting PNG..." : "Export PNG"}
-      </button>
     </div>
   );
 }

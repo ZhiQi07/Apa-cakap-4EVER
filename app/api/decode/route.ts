@@ -19,10 +19,13 @@ function isRateLimited(ip: string): boolean {
 }
 
 const DECODE_SYSTEM_PROMPT =
-  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string" }], "vibe_tag": "string (2-3 word social intent tag such as Friendly Banter, Polite Negotiation, Passive-Aggressive, Urgent Request, or Playful Teasing)", "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. Include 2 to 5 key slang_chips. Output raw JSON only with no markdown.';
+  'You are a Malaysian cultural and linguistic expert specializing in Manglish, Bahasa Melayu, local dialects (Kelantanese, Penang/Northern, Sabah, Sarawak), and Malaysian Chinese/Tamil code-switching. Analyze the user\'s message and return ONLY a valid JSON object with this exact structure: { "variety": "string (e.g. KL Manglish, Kelantanese Dialect, Penang Hokkien-Malay Mix)", "plain_meaning": "string (clear standard English translation + standard Bahasa Melayu translation)", "subtext": "string (what the sender actually intends socially, emotional tone, and cultural context)", "slang_chips": [{ "term": "string", "meaning": "string", "origin": "string (where the term comes from - Malay, Hokkien, Cantonese, Tamil, English, or a mix)", "register": "string (when it is appropriate to use: casual, formal, humor, avoid in formal settings, etc.)", "speak_text": "string (how to pronounce the term out loud, spelled phonetically in simple English syllables so text-to-speech says it like a local)", "lang": "string (BCP-47 language code for pronunciation, e.g. ms-MY, en-MY, ta-IN)", "example_sentences": [{ "text": "string (natural example sentence using the term)", "translation": "string (standard English translation)", "speak_text": "string (how to read the sentence aloud, phonetically spelled for text-to-speech)" }] }], "vibe_tag": "string (2-3 word social intent tag such as Friendly Banter, Polite Negotiation, Passive-Aggressive, Urgent Request, or Playful Teasing)", "suggested_replies": { "polite": "string (natural polite reply)", "local": "string (friendly natural Malaysian reply)" } }. Include 3 to 5 key slang_chips, each with 1 to 2 example_sentences. Keep each string concise (under 30 words). Output raw JSON only with no markdown.';
 
 const SLIDER_SYSTEM_PROMPT =
   'You are a Malaysian communication expert. Rewrite the user\'s input sentence into 4 distinct Malaysian register levels while preserving the exact core meaning. Return ONLY a valid JSON object with this exact structure: { "levels": [ { "level": 1, "label": "Dewan Bahasa / Formal", "text": "string (proper formal Bahasa Melayu or polite formal English)" }, { "level": 2, "label": "KL Office / Polite Casual", "text": "string (natural Malaysian workplace English/BM)" }, { "level": 3, "label": "Mamak / Friend Group", "text": "string (warm everyday Manglish among friends)" }, { "level": 4, "label": "Full Rojak / Pasar", "text": "string (expressive local street slang with lah/leh/lor/weh/bos)" } ] }. Output raw JSON only with no markdown.';
+
+const SLANG_SYSTEM_PROMPT =
+  'You are a Malaysian linguistic historian and cultural expert specializing in Manglish, Bahasa Melayu, and local dialects. The user gives you a single Malaysian slang term, phrase, or particle. Return ONLY a valid JSON object with this exact structure: { "term": "string (the term as given)", "variety": "string (which Malaysian variety uses it, e.g. KL Manglish, Penang, Kelantanese)", "definition": "string (clear standard English definition of what it means)", "origin": "string (where it comes from - Malay, Hokkien, Cantonese, Tamil, English, or a mix)", "register": "string (when it is appropriate to use: casual, formal, humor, avoid in formal settings, etc.)", "speak_text": "string (how to pronounce the term out loud, spelled phonetically in simple English syllables so text-to-speech says it like a local)", "lang": "string (BCP-47 language code for pronunciation, e.g. ms-MY, en-MY, ta-IN)", "example_sentences": [{ "text": "string (natural example sentence using the term)", "translation": "string (standard English translation)", "speak_text": "string (how to read the sentence aloud, phonetically spelled for text-to-speech)" }], "similar_terms": [{ "term": "string", "meaning": "string" }] }. Include 1 to 3 example_sentences and 2 to 4 similar_terms. Output raw JSON only with no markdown.';
 
 function extractJson(raw: string): unknown {
   let content = raw.trim();
@@ -70,15 +73,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (mode !== "decode" && mode !== "slider") {
+    if (mode !== "decode" && mode !== "slider" && mode !== "slang") {
       return NextResponse.json({ error: "Invalid mode." }, { status: 400 });
     }
 
-    const systemPrompt = mode === "decode" ? DECODE_SYSTEM_PROMPT : SLIDER_SYSTEM_PROMPT;
+    const systemPrompt =
+      mode === "decode"
+        ? DECODE_SYSTEM_PROMPT
+        : mode === "slang"
+          ? SLANG_SYSTEM_PROMPT
+          : SLIDER_SYSTEM_PROMPT;
 
     const response = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(25000),
       headers: {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
@@ -86,7 +94,7 @@ export async function POST(req: NextRequest) {
       },
       body: JSON.stringify({
         model,
-        max_tokens: 1024,
+        max_tokens: 2048,
         temperature: 0.4,
         system: systemPrompt,
         messages: [{ role: "user", content: text }],
